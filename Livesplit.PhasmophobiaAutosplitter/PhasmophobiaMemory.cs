@@ -38,7 +38,6 @@ namespace LiveSplit.PhasmophobiaAutosplitter
         private const int ExitLevelTruckUnloadFlagOffset = 0x28;
         private const int ExitLevelTriggerOffset = 0x30;
         private const int ExitLevelTriggerPlayersListOffset = 0x20;
-        private const int CctvTruckPlayersListOffset = 0x100;
         private static readonly int[] CctvTruckBoolOffsets = { 0x90, 0xA0, 0xA1 };
         private const int CctvTruckPresenceOffsetIndex = 1; // 0xA0
         private const int PlayerPhotonViewOffset = 0x20;
@@ -46,8 +45,6 @@ namespace LiveSplit.PhasmophobiaAutosplitter
         private const int MainManagerServerManagerOffset = 0x50;
         private const int MainManagerLevelSelectionManagerOffset = 0x58;
         private const int ServerManagerDebriefingViewOffset = 0x30;
-        private const int ServerManagerLeaveButtonOffset = 0xD0;
-        private const int ServerManagerStartGameButtonOffset = 0xE8;
         private const int UiContainerVisibilityStateOffset = 0x58;
         private const int UiContainerVisibleState = 0;
         private const int LoadingControllerPcLoadingCanvasOffset = 0x20;
@@ -1117,10 +1114,10 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                     IntPtr levelSelectionManager = game.Read<IntPtr>(mainManager + MainManagerLevelSelectionManagerOffset);
                     IntPtr leaveButton = serverManager == IntPtr.Zero
                         ? IntPtr.Zero
-                        : game.Read<IntPtr>(serverManager + ServerManagerLeaveButtonOffset);
+                        : game.Read<IntPtr>(serverManager + ActiveMemoryLayout.ServerManagerLeaveButtonOffset);
                     IntPtr startButton = serverManager == IntPtr.Zero
                         ? IntPtr.Zero
-                        : game.Read<IntPtr>(serverManager + ServerManagerStartGameButtonOffset);
+                        : game.Read<IntPtr>(serverManager + ActiveMemoryLayout.ServerManagerStartGameButtonOffset);
 
                     if (serverManager != IntPtr.Zero
                         && levelSelectionManager != IntPtr.Zero
@@ -1139,7 +1136,7 @@ namespace LiveSplit.PhasmophobiaAutosplitter
 
                 IntPtr levelAreas = game.Read<IntPtr>(levelController + PhasmophobiaBuildProfiles.CurrentLayout.LevelAreasArrayOffset);
                 int levelAreaCount = levelAreas == IntPtr.Zero ? 0 : game.Read<int>(levelAreas + ArrayLengthOffset);
-                IntPtr players = game.Read<IntPtr>(mapController + 0x28);
+                IntPtr players = game.Read<IntPtr>(mapController + PhasmophobiaBuildProfiles.CurrentLayout.MapControllerPlayersListOffset);
                 int playerCount = players == IntPtr.Zero ? -1 : game.Read<int>(players + ListSizeOffset);
 
                 return levelAreaCount > 0
@@ -1686,19 +1683,19 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             IntPtr localPlayer = IntPtr.Zero;
             if (mapController != IntPtr.Zero)
             {
-                IntPtr mapPlayersList = game.Read<IntPtr>(mapController + 0x28); // MapController.players
+                IntPtr mapPlayersList = game.Read<IntPtr>(mapController + ActiveMemoryLayout.MapControllerPlayersListOffset);
                 localPlayer = ReadLocalPlayerFromList(mapPlayersList);
             }
 
             IntPtr cctvPlayersList = IntPtr.Zero;
             if (localPlayer == IntPtr.Zero && cctvController != IntPtr.Zero)
             {
-                cctvPlayersList = game.Read<IntPtr>(cctvController + CctvTruckPlayersListOffset); // CCTVController.player list (truck context)
+                cctvPlayersList = game.Read<IntPtr>(cctvController + ActiveMemoryLayout.CctvTruckPlayersListOffset);
                 localPlayer = ReadLocalPlayerFromList(cctvPlayersList);
             }
             else if (cctvController != IntPtr.Zero)
             {
-                cctvPlayersList = game.Read<IntPtr>(cctvController + CctvTruckPlayersListOffset); // CCTVController.player list (truck context)
+                cctvPlayersList = game.Read<IntPtr>(cctvController + ActiveMemoryLayout.CctvTruckPlayersListOffset);
             }
 
             if (localPlayer != IntPtr.Zero)
@@ -1788,8 +1785,8 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 if (serverManager != IntPtr.Zero)
                 {
                     IntPtr debriefingView = game.Read<IntPtr>(serverManager + ServerManagerDebriefingViewOffset);
-                    IntPtr leaveButton = game.Read<IntPtr>(serverManager + ServerManagerLeaveButtonOffset);
-                    IntPtr startButton = game.Read<IntPtr>(serverManager + ServerManagerStartGameButtonOffset);
+                    IntPtr leaveButton = game.Read<IntPtr>(serverManager + ActiveMemoryLayout.ServerManagerLeaveButtonOffset);
+                    IntPtr startButton = game.Read<IntPtr>(serverManager + ActiveMemoryLayout.ServerManagerStartGameButtonOffset);
                     debriefingViewVisibilityNew = ReadUiContainerVisibility(debriefingView);
                     leaveLobbyButtonDownNew = ReadSelectablePointerDown(leaveButton);
                     startGameButtonDownNew = ReadSelectablePointerDown(startButton);

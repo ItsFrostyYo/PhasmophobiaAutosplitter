@@ -13,7 +13,11 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             int firstPersonControllerOffset,
             int pcMenuOffset,
             int gameControllerPrimaryFlagOffset,
-            int gameControllerSecondaryFlagOffset)
+            int gameControllerSecondaryFlagOffset,
+            int mapControllerPlayersListOffset,
+            int cctvTruckPlayersListOffset,
+            int serverManagerLeaveButtonOffset,
+            int serverManagerStartGameButtonOffset)
         {
             LevelAreasArrayOffset = levelAreasArrayOffset;
             LevelControllerKeyOffset = levelControllerKeyOffset;
@@ -23,6 +27,10 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             PcMenuOffset = pcMenuOffset;
             GameControllerPrimaryFlagOffset = gameControllerPrimaryFlagOffset;
             GameControllerSecondaryFlagOffset = gameControllerSecondaryFlagOffset;
+            MapControllerPlayersListOffset = mapControllerPlayersListOffset;
+            CctvTruckPlayersListOffset = cctvTruckPlayersListOffset;
+            ServerManagerLeaveButtonOffset = serverManagerLeaveButtonOffset;
+            ServerManagerStartGameButtonOffset = serverManagerStartGameButtonOffset;
         }
 
         public int LevelAreasArrayOffset { get; }
@@ -33,6 +41,10 @@ namespace LiveSplit.PhasmophobiaAutosplitter
         public int PcMenuOffset { get; }
         public int GameControllerPrimaryFlagOffset { get; }
         public int GameControllerSecondaryFlagOffset { get; }
+        public int MapControllerPlayersListOffset { get; }
+        public int CctvTruckPlayersListOffset { get; }
+        public int ServerManagerLeaveButtonOffset { get; }
+        public int ServerManagerStartGameButtonOffset { get; }
         public bool UsesNestedLocalPlayer => NetworkPlayerLocalPlayerOffset != 0;
     }
 
@@ -81,9 +93,13 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             firstPersonControllerOffset: 0x128,
             pcMenuOffset: 0x150,
             gameControllerPrimaryFlagOffset: 0xF8,
-            gameControllerSecondaryFlagOffset: 0xF9);
+            gameControllerSecondaryFlagOffset: 0xF9,
+            mapControllerPlayersListOffset: 0x28,
+            cctvTruckPlayersListOffset: 0x100,
+            serverManagerLeaveButtonOffset: 0xD0,
+            serverManagerStartGameButtonOffset: 0xE8);
 
-        public static readonly PhasmophobiaMemoryLayout CurrentLayout = new PhasmophobiaMemoryLayout(
+        public static readonly PhasmophobiaMemoryLayout V019Layout = new PhasmophobiaMemoryLayout(
             levelAreasArrayOffset: 0xB0,
             levelControllerKeyOffset: 0xE8,
             playerDeadPlayerOffset: 0xD8,
@@ -91,7 +107,27 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             firstPersonControllerOffset: 0x128,
             pcMenuOffset: 0x130,
             gameControllerPrimaryFlagOffset: 0x100,
-            gameControllerSecondaryFlagOffset: 0x101);
+            gameControllerSecondaryFlagOffset: 0x101,
+            mapControllerPlayersListOffset: 0x28,
+            cctvTruckPlayersListOffset: 0x100,
+            serverManagerLeaveButtonOffset: 0xD0,
+            serverManagerStartGameButtonOffset: 0xE8);
+
+        public static readonly PhasmophobiaMemoryLayout V021Layout = new PhasmophobiaMemoryLayout(
+            levelAreasArrayOffset: 0xB0,
+            levelControllerKeyOffset: 0xE8,
+            playerDeadPlayerOffset: 0xE0,
+            networkPlayerLocalPlayerOffset: 0x118,
+            firstPersonControllerOffset: 0x120,
+            pcMenuOffset: 0x128,
+            gameControllerPrimaryFlagOffset: 0x100,
+            gameControllerSecondaryFlagOffset: 0x101,
+            mapControllerPlayersListOffset: 0x40,
+            cctvTruckPlayersListOffset: 0x108,
+            serverManagerLeaveButtonOffset: 0xE8,
+            serverManagerStartGameButtonOffset: 0x100);
+
+        public static readonly PhasmophobiaMemoryLayout CurrentLayout = V021Layout;
 
         public static readonly PhasmophobiaBuildProfile Legacy01612 = new PhasmophobiaBuildProfile(
             gameVersion: "0.16.1.2",
@@ -113,7 +149,7 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             loadingControllerTypeInfoRva: 0x064146C8,
             mainManagerTypeInfoRva: 0x06418868,
             gameControllerTypeInfoRva: 0x06471B98,
-            memoryLayout: CurrentLayout);
+            memoryLayout: V019Layout);
 
         public static readonly PhasmophobiaBuildProfile V01901 = new PhasmophobiaBuildProfile(
             gameVersion: "0.19.0.1",
@@ -124,9 +160,9 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             loadingControllerTypeInfoRva: 0x064ADBE8,
             mainManagerTypeInfoRva: 0x064B1D80,
             gameControllerTypeInfoRva: 0x0650AA40,
-            memoryLayout: CurrentLayout);
+            memoryLayout: V019Layout);
 
-        public static readonly PhasmophobiaBuildProfile Current = new PhasmophobiaBuildProfile(
+        public static readonly PhasmophobiaBuildProfile V01910 = new PhasmophobiaBuildProfile(
             gameVersion: "0.19.1.0",
             gameAssemblySha256: "E300EDA993F2479922628F1B44F59E60C156C240F5A07C7289C4BD0FE4B790C8",
             levelControllerTypeInfoRva: 0x06413350,
@@ -135,7 +171,18 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             loadingControllerTypeInfoRva: 0x06417440,
             mainManagerTypeInfoRva: 0x0641B5E0,
             gameControllerTypeInfoRva: 0x06473A98,
-            memoryLayout: CurrentLayout);
+            memoryLayout: V019Layout);
+
+        public static readonly PhasmophobiaBuildProfile Current = new PhasmophobiaBuildProfile(
+            gameVersion: "0.21.0.0",
+            gameAssemblySha256: "C87FB59B0107C0040C6BAFA3854E283EC850038019663496712BB44FAC508F5E",
+            levelControllerTypeInfoRva: 0x06A25FE0,
+            mapControllerTypeInfoRva: 0x06A2FF28,
+            cctvControllerTypeInfoRva: 0x06A348E0,
+            loadingControllerTypeInfoRva: 0x06A2ACE0,
+            mainManagerTypeInfoRva: 0x06A2F500,
+            gameControllerTypeInfoRva: 0x069DE300,
+            memoryLayout: V021Layout);
 
         private static readonly Dictionary<string, PhasmophobiaBuildProfile> ProfilesByGameAssemblySha256 =
             new Dictionary<string, PhasmophobiaBuildProfile>(StringComparer.OrdinalIgnoreCase)
@@ -143,6 +190,7 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 [Legacy01612.GameAssemblySha256] = Legacy01612,
                 [V01900.GameAssemblySha256] = V01900,
                 [V01901.GameAssemblySha256] = V01901,
+                [V01910.GameAssemblySha256] = V01910,
                 [Current.GameAssemblySha256] = Current,
             };
 
