@@ -59,7 +59,8 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             int loadingControllerTypeInfoRva,
             int mainManagerTypeInfoRva,
             int gameControllerTypeInfoRva,
-            PhasmophobiaMemoryLayout memoryLayout)
+            PhasmophobiaMemoryLayout memoryLayout,
+            int connectToServerTypeInfoRva = 0)
         {
             GameVersion = gameVersion;
             GameAssemblySha256 = gameAssemblySha256;
@@ -69,6 +70,7 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             LoadingControllerTypeInfoRva = loadingControllerTypeInfoRva;
             MainManagerTypeInfoRva = mainManagerTypeInfoRva;
             GameControllerTypeInfoRva = gameControllerTypeInfoRva;
+            ConnectToServerTypeInfoRva = connectToServerTypeInfoRva;
             MemoryLayout = memoryLayout ?? throw new ArgumentNullException(nameof(memoryLayout));
         }
 
@@ -80,6 +82,7 @@ namespace LiveSplit.PhasmophobiaAutosplitter
         public int LoadingControllerTypeInfoRva { get; }
         public int MainManagerTypeInfoRva { get; }
         public int GameControllerTypeInfoRva { get; }
+        public int ConnectToServerTypeInfoRva { get; }
         public PhasmophobiaMemoryLayout MemoryLayout { get; }
     }
 
@@ -193,7 +196,8 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             loadingControllerTypeInfoRva: 0x06A2CE08,
             mainManagerTypeInfoRva: 0x06A31628,
             gameControllerTypeInfoRva: 0x069E0428,
-            memoryLayout: V021Layout);
+            memoryLayout: V021Layout,
+            connectToServerTypeInfoRva: 0x0699AC28);
 
         private static readonly Dictionary<string, PhasmophobiaBuildProfile> ProfilesByGameAssemblySha256 =
             new Dictionary<string, PhasmophobiaBuildProfile>(StringComparer.OrdinalIgnoreCase)

@@ -160,4 +160,12 @@
             <change>Added direct support for Phasmophobia 0.21.0.1 on the new unity update, while preserving previous versions.</change>
         </changelog>
     </update>
+    <update version="1.0.24.0">
+        <files>
+            <file path="Components/LiveSplit.PhasmophobiaAutosplitter.dll" status="changed"/>
+        </files>
+        <changelog>
+            <change>Changed contract start detection to the first live movement input after the local player has loaded into the contract.</change>
+        </changelog>
+    </update>
 </updates>

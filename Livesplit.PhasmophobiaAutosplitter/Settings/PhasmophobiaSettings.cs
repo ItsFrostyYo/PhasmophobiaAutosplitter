@@ -133,7 +133,7 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             chkStartWhenContractInitialization = new CheckBox
             {
                 AutoSize = true,
-                Text = "Start on Contract Initialization",
+                Text = "Start on First Gameplay Input",
                 Checked = StartWhenTruckLoaded,
                 Margin = new Padding(0, 0, 0, 2)
             };
@@ -183,7 +183,7 @@ namespace LiveSplit.PhasmophobiaAutosplitter
 
             toolTips.SetToolTip(
                 chkStartWhenContractInitialization,
-                "Start:\nStarts the timer when the player and truck are completely finished initializing and the player is allowed to move.\nBackup trigger: if contract initialization is missed, start on first movement.");
+                "Start:\nStarts on the first movement, interaction click, or journal-open input after the local player is inside the loaded contract and player control is available.");
             toolTips.SetToolTip(
                 chkSplitOnContractFinish,
                 "Split:\nSplits when a contract-finish loading transition is triggered from truck context.");

@@ -9,7 +9,7 @@ All Features are based on and built from Phasmophobia's Speedrun.com Rules - htt
 Github for the Phasmophobia Autosplitter - https://github.com/ItsFrostyYo/PhasmophobiaAutosplitter
 
 ## Features
-- Start when the contract is initialized and the player can move.
+- Start on the first movement, interaction click, or journal-open input after the player has loaded into the contract.
 - Split on contract finish when leaving from truck context.
 - Split on leaving the contract after dying to the ghost when `Split on Death Leave` is enabled.
 - Reset on non-finish leave or new-run start (configurable); closing the game never resets the timer.
@@ -23,8 +23,10 @@ Github for the Phasmophobia Autosplitter - https://github.com/ItsFrostyYo/Phasmo
 - Dynamic results must match all required controllers and pass repeated memory-layout validation before automation is enabled.
 - Failed or incompatible lookups leave the autosplitter safely disabled without blocking LiveSplit or reading through unvalidated pointers.
 
-## Update `1.0.22.0`
-- Added direct support for Phasmophobia `0.21.0.1` while preserving existing supported build profiles.
+## Update `1.0.24.0`
+- Expanded contract start detection to movement, interaction clicks, and opening the journal.
+- Load removal now uses the same gameplay-input signal when entering a contract.
+- Updated post-contract load removal to wait for the summary screen or main-menu board after the black loading overlay is gone.
 
 ## How to use
 1. Open LiveSplit.
@@ -37,8 +39,8 @@ Github for the Phasmophobia Autosplitter - https://github.com/ItsFrostyYo/Phasmo
 
 
 ### Start
-- `Start on Contract Initialization`
-Starts when contract initialization is complete. (Game no longer Frozen) If that edge is missed, first movement is used as backup.
+- `Start on First Gameplay Input`
+Starts on the first movement, interaction click, or journal-open input after the local player and player controls are available inside the loaded contract.
 
 ### Split
 - `Split on Contract Finish`

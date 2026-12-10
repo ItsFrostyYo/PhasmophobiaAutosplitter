@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Security.Cryptography;
 using System.Collections.Generic;
@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Voxif.AutoSplitter;
 using Voxif.Helpers.MemoryScan;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Voxif.IO;
 using Voxif.Memory;
 using LiveSplit.PhasmophobiaDynamicLookup;
@@ -45,6 +46,8 @@ namespace LiveSplit.PhasmophobiaAutosplitter
         private const int MainManagerServerManagerOffset = 0x50;
         private const int MainManagerLevelSelectionManagerOffset = 0x58;
         private const int ServerManagerDebriefingViewOffset = 0x30;
+        private const int ServerManagerDebriefingButtonOffset = 0x108;
+        private const int UiContainerRootGameObjectOffset = 0xD0;
         private const int UiContainerVisibilityStateOffset = 0x58;
         private const int UiContainerVisibleState = 0;
         private const int LoadingControllerPcLoadingCanvasOffset = 0x20;
@@ -54,12 +57,25 @@ namespace LiveSplit.PhasmophobiaAutosplitter
         private const int UnityTimeFrameCountOffset = 0xC8;
         private const int UnityTimeRenderedFrameCountOffset = 0xD0;
         private const int RenderedFramesAfterOverlayRequired = 2;
+        private const int LocalPcPlayerJournalControllerOffset = 0x108;
+        private const int LocalJournalControllerJournalOffset = 0x30;
+        private const int LocalJournalControllerStateOneOffset = 0x38;
+        private const int LocalJournalControllerStateTwoOffset = 0x39;
+        private const int JournalControllerJournalMenuOffset = 0x48;
+        private const int JournalControllerOpenStateOffset = 0xB0;
+        private const int ConnectToServerPrimaryMenuOffset = 0x28;
+        private const int ConnectToServerMenuObjectsOffset = 0x30;
+        private const int ConnectToServerSecondaryMenuOffset = 0x38;
+        private const int ConnectToServerTertiaryMenuOffset = 0x40;
+        private const int VirtualKeyLeftMouse = 0x01;
+        private const int VirtualKeyJournal = 0x4A; // J
         private const int SelectableInteractableOffset = 0xD8;
         private const int SelectableEnableCalledOffset = 0x20;
         private const int SelectableIsPointerDownOffset = 0xF1;
         private const int MaxLevelAreaCount = 512;
         private const int MaxPlayerListCount = 64;
         private const int MaxTriggerPlayersCount = 64;
+        private const int MaxMainMenuObjects = 32;
         private static readonly TimeSpan PointerInitRetryDelay = TimeSpan.FromSeconds(1);
         private static readonly TimeSpan DynamicValidationTimeout = TimeSpan.FromSeconds(60);
         private const int DynamicValidationFramesRequired = 15;
@@ -88,6 +104,7 @@ namespace LiveSplit.PhasmophobiaAutosplitter
         private IntPtr loadingControllerStaticAddress;
         private IntPtr mainManagerStaticAddress;
         private IntPtr gameControllerStaticAddress;
+        private IntPtr connectToServerStaticAddress;
         private IntPtr renderedFrameCountAddress;
 
         private bool keySpawnedOld;
@@ -98,6 +115,14 @@ namespace LiveSplit.PhasmophobiaAutosplitter
         private readonly bool[] pcMenuBoolNew = new bool[PcMenuBoolOffsets.Length];
         private bool menuOpenOld;
         private bool menuOpenNew;
+        private bool interactInputOld;
+        private bool interactInputNew;
+        private bool journalOpenOld;
+        private bool journalOpenNew;
+        private bool journalKeyOld;
+        private bool journalKeyNew;
+        private readonly bool[] journalControllerStateOld = new bool[3];
+        private readonly bool[] journalControllerStateNew = new bool[3];
         private readonly bool[] playerBoolOld = new bool[PlayerBoolOffsets.Length];
         private readonly bool[] playerBoolNew = new bool[PlayerBoolOffsets.Length];
         private readonly bool[] firstPersonBoolOld = new bool[FirstPersonBoolOffsets.Length];
@@ -112,6 +137,7 @@ namespace LiveSplit.PhasmophobiaAutosplitter
         private bool loadingFadeActiveOld;
         private bool loadingFadeActiveNew;
         private bool loadingFadeActiveAvailable;
+        private bool contractInputReady;
         private bool startArmedForMapLoad;
         private bool sawTruckKeySinceStart;
         private bool truckLoadedStartEdge;
@@ -131,7 +157,6 @@ namespace LiveSplit.PhasmophobiaAutosplitter
         private bool sawTruckPresenceReturnSinceStart;
         private bool sawTruckUnloadSignalSinceStart;
         private bool sawTruckExitTriggerSignalSinceStart;
-        private bool restartLoopStartSignal;
         private bool pendingResetAfterNonEndLeave;
         private int lobbyStableFrameCount;
         private int pauseMenuLikelyFramesAgo = int.MaxValue;
@@ -153,6 +178,10 @@ namespace LiveSplit.PhasmophobiaAutosplitter
         private bool contractBoardAvailableNew;
         private int debriefingViewVisibilityOld = -1;
         private int debriefingViewVisibilityNew = -1;
+        private bool debriefingViewRootActiveNew;
+        private bool debriefingViewRootActiveAvailable;
+        private bool debriefingButtonReadyNew;
+        private bool mainMenuBoardActiveNew;
         private bool gameControllerFlagF8Old;
         private bool gameControllerFlagF8New;
         private bool gameControllerFlagF9Old;
@@ -177,13 +206,11 @@ namespace LiveSplit.PhasmophobiaAutosplitter
         private DateTime loadRemovalFirstPauseStartUtc = DateTime.MinValue;
         private int loadRemovalLobbyReadyConsecutiveFrames;
         private bool loadRemovalFirstLoadingSawDebriefHidden;
-        private bool loadRemovalFirstLoadingSawFadeActive;
         private bool loadRemovalFirstLoadingRenderReleaseArmed;
         private int loadRemovalFirstLoadingRenderBaseline;
         private int renderedFrameCountNew;
         private bool renderedFrameCountAvailable;
-        private int loadRemovalSecondLoadingInLevelNotLoadingCount;
-        private bool loadRemovalSecondLoadingSawLoading;
+        private bool loadRemovalExpectDebrief;
         public bool pointersInitialized;
         public bool startedTimerBefore;
         public Action<string> OnUnsupportedBuildWarning { get; set; }
@@ -220,6 +247,7 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 loadingControllerStaticAddress = IntPtr.Zero;
                 mainManagerStaticAddress = IntPtr.Zero;
                 gameControllerStaticAddress = IntPtr.Zero;
+                connectToServerStaticAddress = IntPtr.Zero;
                 renderedFrameCountAddress = IntPtr.Zero;
                 activeBuildProfile = null;
                 activeGameAssemblySha256 = null;
@@ -251,10 +279,19 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 moveInputNew = default(Vector2f);
                 menuOpenOld = false;
                 menuOpenNew = false;
+                interactInputOld = false;
+                interactInputNew = false;
+                journalOpenOld = false;
+                journalOpenNew = false;
+                journalKeyOld = false;
+                journalKeyNew = false;
+                Array.Clear(journalControllerStateOld, 0, journalControllerStateOld.Length);
+                Array.Clear(journalControllerStateNew, 0, journalControllerStateNew.Length);
                 playerSignalPrimed = false;
                 loadingFlagOld = false;
                 loadingFlagNew = false;
                 loadingSignalAvailable = false;
+                contractInputReady = false;
                 startArmedForMapLoad = false;
                 truckLoadedStartEdge = false;
                 exitLevelFlagOld = false;
@@ -273,7 +310,6 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 sawTruckPresenceReturnSinceStart = false;
                 sawTruckUnloadSignalSinceStart = false;
                 sawTruckExitTriggerSignalSinceStart = false;
-                restartLoopStartSignal = false;
                 pendingResetAfterNonEndLeave = false;
                 lobbyStableFrameCount = 0;
                 pauseMenuLikelyFramesAgo = int.MaxValue;
@@ -291,6 +327,10 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 leaveLobbyButtonInteractableNew = false;
                 contractBoardAvailableOld = false;
                 contractBoardAvailableNew = false;
+                debriefingViewRootActiveNew = false;
+                debriefingViewRootActiveAvailable = false;
+                debriefingButtonReadyNew = false;
+                mainMenuBoardActiveNew = false;
                 gameControllerFlagF8Old = false;
                 gameControllerFlagF8New = false;
                 gameControllerFlagF9Old = false;
@@ -308,11 +348,9 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 loadRemovalInLobbySinceUtc = DateTime.MinValue;
                 loadRemovalLobbyReadyConsecutiveFrames = 0;
                 loadRemovalFirstLoadingSawDebriefHidden = false;
-                loadRemovalFirstLoadingSawFadeActive = false;
                 loadRemovalFirstLoadingRenderReleaseArmed = false;
                 loadRemovalFirstLoadingRenderBaseline = 0;
-                loadRemovalSecondLoadingInLevelNotLoadingCount = 0;
-                loadRemovalSecondLoadingSawLoading = false;
+                loadRemovalExpectDebrief = false;
 
                 Array.Clear(pcMenuBoolOld, 0, pcMenuBoolOld.Length);
                 Array.Clear(pcMenuBoolNew, 0, pcMenuBoolNew.Length);
@@ -331,7 +369,13 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                     return true;
             }
 
-            if (!unsupportedBuild && (!pointersInitialized || mainManagerStaticAddress == IntPtr.Zero || gameControllerStaticAddress == IntPtr.Zero))
+            if (!unsupportedBuild
+                && (!pointersInitialized
+                    || mainManagerStaticAddress == IntPtr.Zero
+                    || gameControllerStaticAddress == IntPtr.Zero
+                    || (activeBuildProfile != null
+                        && activeBuildProfile.ConnectToServerTypeInfoRva > 0
+                        && connectToServerStaticAddress == IntPtr.Zero)))
                 TryInitPointers();
 
             if (!pointersInitialized || game == null)
@@ -358,21 +402,18 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             if (IsLobbyUiActive())
                 return false;
 
-            bool startWhenTruckLoaded = settings == null || settings.StartWhenTruckLoaded;
-            bool startOnFirstMovement = settings == null || settings.StartOnFirstMovement;
-
-            if (!startWhenTruckLoaded && !startOnFirstMovement)
+            if (settings != null && !settings.EnableStartSplit)
                 return false;
 
-            if (startWhenTruckLoaded && truckLoadedStartEdge)
-                return MarkStart("Start: contract initialized");
+            // Obsolete contract-initialization start retained for reference only.
+            // It fired before the player supplied input and is intentionally disabled.
+            // if (truckLoadedStartEdge)
+            //     return MarkStart("Start: contract initialized");
+            // if ((!loadingSignalAvailable || !loadingFlagNew) && HasUnfreezeEdge())
+            //     return MarkStart("Start: player unfreeze candidate");
 
-            // Unfreeze edge remains a fallback for the truck-loaded start mode.
-            if (startWhenTruckLoaded && (!loadingSignalAvailable || !loadingFlagNew) && HasUnfreezeEdge())
-                return MarkStart("Start: player unfreeze candidate");
-
-            if (startOnFirstMovement && HasMovementEdge())
-                return MarkStart("Start fallback: first movement input");
+            if (contractInputReady && TryGetContractInputEdge(out string inputKind))
+                return MarkStart("Start: first " + inputKind + " input after contract load");
 
             return false;
         }
@@ -403,9 +444,9 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 loadRemovalFirstPauseStartUtc = DateTime.UtcNow;
                 loadRemovalLobbyReadyConsecutiveFrames = 0;
                 loadRemovalFirstLoadingSawDebriefHidden = false;
-                loadRemovalFirstLoadingSawFadeActive = false;
                 loadRemovalFirstLoadingRenderReleaseArmed = false;
                 loadRemovalFirstLoadingRenderBaseline = 0;
+                loadRemovalExpectDebrief = true;
                 logger?.Log("Load removal: split -> pausing for load");
             }
             logger?.Log("Split fired");
@@ -443,11 +484,9 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             loadRemovalInLobbySinceUtc = DateTime.MinValue;
             loadRemovalLobbyReadyConsecutiveFrames = 0;
             loadRemovalFirstLoadingSawDebriefHidden = false;
-            loadRemovalFirstLoadingSawFadeActive = false;
             loadRemovalFirstLoadingRenderReleaseArmed = false;
             loadRemovalFirstLoadingRenderBaseline = 0;
-            loadRemovalSecondLoadingInLevelNotLoadingCount = 0;
-            loadRemovalSecondLoadingSawLoading = false;
+            loadRemovalExpectDebrief = false;
 
             keySpawnedOld = false;
             keySpawnedNew = false;
@@ -455,10 +494,19 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             moveInputNew = default(Vector2f);
             menuOpenOld = false;
             menuOpenNew = false;
+            interactInputOld = false;
+            interactInputNew = false;
+            journalOpenOld = false;
+            journalOpenNew = false;
+            journalKeyOld = false;
+            journalKeyNew = false;
+            Array.Clear(journalControllerStateOld, 0, journalControllerStateOld.Length);
+            Array.Clear(journalControllerStateNew, 0, journalControllerStateNew.Length);
             playerSignalPrimed = false;
             loadingFlagOld = false;
             loadingFlagNew = false;
             loadingSignalAvailable = false;
+            contractInputReady = false;
             startArmedForMapLoad = false;
             sawTruckKeySinceStart = false;
             truckLoadedStartEdge = false;
@@ -483,7 +531,6 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             localPlayerDeathEvidenceSeenSinceStart = false;
             sawTruckUnloadSignalSinceStart = false;
             sawTruckExitTriggerSignalSinceStart = false;
-            restartLoopStartSignal = false;
             pendingResetAfterNonEndLeave = false;
             lobbyStableFrameCount = 0;
             pauseMenuLikelyFramesAgo = int.MaxValue;
@@ -501,6 +548,10 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             leaveLobbyButtonInteractableNew = false;
             contractBoardAvailableOld = false;
             contractBoardAvailableNew = false;
+            debriefingViewRootActiveNew = false;
+            debriefingViewRootActiveAvailable = false;
+            debriefingButtonReadyNew = false;
+            mainMenuBoardActiveNew = false;
             gameControllerFlagF8Old = false;
             gameControllerFlagF8New = false;
             gameControllerFlagF9Old = false;
@@ -542,7 +593,6 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             sawTruckExitTriggerSignalSinceStart = false;
             sawTruckPresenceDropSinceStart = false;
             sawTruckPresenceReturnSinceStart = false;
-            restartLoopStartSignal = false;
             exitTriggerContainsLocalPlayerOld = false;
             exitTriggerContainsLocalPlayerNew = false;
             localPlayerInTruckListOld = false;
@@ -558,11 +608,9 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             loadRemovalInLobbySinceUtc = DateTime.MinValue;
             loadRemovalLobbyReadyConsecutiveFrames = 0;
             loadRemovalFirstLoadingSawDebriefHidden = false;
-            loadRemovalFirstLoadingSawFadeActive = false;
             loadRemovalFirstLoadingRenderReleaseArmed = false;
             loadRemovalFirstLoadingRenderBaseline = 0;
-            loadRemovalSecondLoadingInLevelNotLoadingCount = 0;
-            loadRemovalSecondLoadingSawLoading = false;
+            loadRemovalExpectDebrief = false;
             localPlayerMissingInContractFrames = 0;
             deathLeaveLikelySinceStart = false;
             localPlayerFirstPersonMissingNow = false;
@@ -602,11 +650,9 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 loadRemovalInLobbySinceUtc = DateTime.MinValue;
                 loadRemovalLobbyReadyConsecutiveFrames = 0;
                 loadRemovalFirstLoadingSawDebriefHidden = false;
-                loadRemovalFirstLoadingSawFadeActive = false;
                 loadRemovalFirstLoadingRenderReleaseArmed = false;
                 loadRemovalFirstLoadingRenderBaseline = 0;
-                loadRemovalSecondLoadingInLevelNotLoadingCount = 0;
-                loadRemovalSecondLoadingSawLoading = false;
+                loadRemovalExpectDebrief = false;
                 return;
             }
             if (loadRemovalState == LoadRemovalState.None)
@@ -615,11 +661,8 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 loadRemovalFirstPauseStartUtc = DateTime.MinValue;
                 loadRemovalLobbyReadyConsecutiveFrames = 0;
                 loadRemovalFirstLoadingSawDebriefHidden = false;
-                loadRemovalFirstLoadingSawFadeActive = false;
                 loadRemovalFirstLoadingRenderReleaseArmed = false;
                 loadRemovalFirstLoadingRenderBaseline = 0;
-                loadRemovalSecondLoadingInLevelNotLoadingCount = 0;
-                loadRemovalSecondLoadingSawLoading = false;
                 return;
             }
             if (loadRemovalState == LoadRemovalState.FirstLoading)
@@ -633,8 +676,6 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                     loadRemovalState = LoadRemovalState.SecondLoading;
                     loadRemovalSecondPauseStartUtc = DateTime.UtcNow;
                     loadRemovalInLobbySinceUtc = DateTime.MinValue;
-                    loadRemovalSecondLoadingInLevelNotLoadingCount = 0;
-                    loadRemovalSecondLoadingSawLoading = false;
                     logger?.Log("Load removal: first-load handoff via Start press");
                     return;
                 }
@@ -645,30 +686,24 @@ namespace LiveSplit.PhasmophobiaAutosplitter
 
                 if (debriefingViewVisibilityNew != UiContainerVisibleState)
                     loadRemovalFirstLoadingSawDebriefHidden = true;
-                if (loadingFadeActiveAvailable && loadingFadeActiveNew)
-                    loadRemovalFirstLoadingSawFadeActive = true;
-                bool gameControllerStartEdge =
-                    (!gameControllerFlagF8Old && gameControllerFlagF8New)
-                    || (!gameControllerFlagF9Old && gameControllerFlagF9New);
-                bool cctvTruckReadyEdge =
-                    cctvTruckBoolOld.Length > 0
-                    && cctvTruckBoolNew.Length > 0
-                    && !cctvTruckBoolOld[0]
-                    && cctvTruckBoolNew[0];
+                string firstLoadingInputKind = null;
+                // Obsolete initialization-based unpause retained for reference only.
+                // It fires before the player can act and must not resume game time.
+                // bool contractStartedWhilePaused = gameControllerStartEdge
+                //     && (truckLoadedStartEdge || cctvTruckReadyEdge);
                 bool contractStartedWhilePaused =
-                    gameControllerStartEdge
-                    && (truckLoadedStartEdge || cctvTruckReadyEdge)
-                    && firstLoadingDuration >= TimeSpan.FromSeconds(0.5);
+                    firstLoadingDuration >= TimeSpan.FromSeconds(0.5)
+                    && contractInputReady
+                    && TryGetContractInputEdge(out firstLoadingInputKind);
                 if (contractStartedWhilePaused)
                 {
                     loadRemovalState = LoadRemovalState.None;
                     loadRemovalFirstPauseStartUtc = DateTime.MinValue;
                     loadRemovalLobbyReadyConsecutiveFrames = 0;
                     loadRemovalFirstLoadingSawDebriefHidden = false;
-                    loadRemovalFirstLoadingSawFadeActive = false;
                     loadRemovalFirstLoadingRenderReleaseArmed = false;
                     loadRemovalFirstLoadingRenderBaseline = 0;
-                    logger?.Log("Load removal: contract started while paused -> unpause");
+                    logger?.Log("Load removal: contract " + firstLoadingInputKind + " input -> unpause");
                     return;
                 }
 
@@ -679,12 +714,16 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 bool debriefViewReady =
                     loadRemovalFirstLoadingSawDebriefHidden
                     && debriefingViewVisibilityNew == UiContainerVisibleState
+                    && (!debriefingViewRootActiveAvailable || debriefingViewRootActiveNew)
                     && !loadingActive;
+                bool summaryReady = (debriefingButtonReadyNew || debriefViewReady) && !loadingActive;
+                bool mainMenuReady = mainMenuBoardActiveNew && !loadingActive;
+                bool destinationReady = loadRemovalExpectDebrief ? summaryReady : mainMenuReady;
                 bool visualLoadingOverlayGone =
-                    !loadRemovalFirstLoadingSawFadeActive
-                    || (loadingFadeActiveAvailable && !loadingFadeActiveNew);
+                    (!loadingCanvasActiveAvailable || !loadingCanvasActiveNew)
+                    && (!loadingFadeActiveAvailable || !loadingFadeActiveNew);
 
-                bool visualOverlayStateCleared = debriefViewReady && visualLoadingOverlayGone;
+                bool visualOverlayStateCleared = destinationReady && visualLoadingOverlayGone;
                 if (visualOverlayStateCleared
                     && renderedFrameCountAvailable
                     && !loadRemovalFirstLoadingRenderReleaseArmed)
@@ -714,19 +753,31 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 {
                     string firstLoadReleaseReason = hardTimeout
                         ? "hard-timeout"
-                        : "loading-overlay-rendered-away";
+                        : (loadRemovalExpectDebrief
+                            ? "summary-visible-after-overlay"
+                            : "main-menu-visible-after-overlay");
 
                     loadRemovalState = LoadRemovalState.InLobby;
                     loadRemovalInLobbySinceUtc = DateTime.UtcNow;
                     loadRemovalFirstPauseStartUtc = DateTime.MinValue;
                     loadRemovalLobbyReadyConsecutiveFrames = 0;
                     loadRemovalFirstLoadingSawDebriefHidden = false;
-                    loadRemovalFirstLoadingSawFadeActive = false;
                     loadRemovalFirstLoadingRenderReleaseArmed = false;
                     loadRemovalFirstLoadingRenderBaseline = 0;
                     logger?.Log("Load removal: loading done -> lobby/board"
                         + " reason=" + firstLoadReleaseReason
                         + " durationMs=" + ((int)firstLoadingDuration.TotalMilliseconds));
+                    if (hardTimeout)
+                    {
+                        logger?.Log("Load removal timeout state: expectSummary=" + loadRemovalExpectDebrief
+                            + " debriefState=" + debriefingViewVisibilityNew
+                            + " debriefRoot=" + debriefingViewRootActiveNew
+                            + " debriefButton=" + debriefingButtonReadyNew
+                            + " mainMenu=" + mainMenuBoardActiveNew
+                            + " loading=" + loadingActive
+                            + " canvas=" + loadingCanvasActiveNew
+                            + " fade=" + loadingFadeActiveNew);
+                    }
                 }
                 return;
             }
@@ -746,60 +797,30 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                     loadRemovalState = LoadRemovalState.SecondLoading;
                     loadRemovalSecondPauseStartUtc = DateTime.UtcNow;
                     loadRemovalInLobbySinceUtc = DateTime.MinValue;
-                    loadRemovalSecondLoadingInLevelNotLoadingCount = 0;
-                    loadRemovalSecondLoadingSawLoading = false;
                     logger?.Log("Load removal: contract load started -> pausing");
                 }
                 return;
             }
             if (loadRemovalState == LoadRemovalState.SecondLoading)
             {
-                if (loadingActive)
-                    loadRemovalSecondLoadingSawLoading = true;
-                bool inLevel = levelController != IntPtr.Zero;
-                bool notLoading = !loadingActive;
-                bool gameControllerStartEdge =
-                    (!gameControllerFlagF8Old && gameControllerFlagF8New)
-                    || (!gameControllerFlagF9Old && gameControllerFlagF9New);
-                bool cctvTruckReadyEdge =
-                    cctvTruckBoolOld.Length > 0
-                    && cctvTruckBoolNew.Length > 0
-                    && !cctvTruckBoolOld[0]
-                    && cctvTruckBoolNew[0];
-                if (inLevel && notLoading)
-                    loadRemovalSecondLoadingInLevelNotLoadingCount++;
-                else
-                    loadRemovalSecondLoadingInLevelNotLoadingCount = 0;
-                TimeSpan inSecondLoadingDuration =
-                    loadRemovalSecondPauseStartUtc != DateTime.MinValue
-                    ? (DateTime.UtcNow - loadRemovalSecondPauseStartUtc)
-                    : TimeSpan.Zero;
-                bool minPauseElapsed = inSecondLoadingDuration >= TimeSpan.FromSeconds(0.75);
-                bool fallbackUnpauseOk =
-                    inLevel
-                    && loadRemovalSecondLoadingInLevelNotLoadingCount >= 2
-                    && minPauseElapsed
-                    && (loadRemovalSecondLoadingSawLoading || inSecondLoadingDuration >= TimeSpan.FromSeconds(2.0))
-                    && inSecondLoadingDuration >= TimeSpan.FromSeconds(10.0);
-                bool strictContractStartUnpause =
-                    inLevel
-                    && gameControllerStartEdge
-                    && (truckLoadedStartEdge || cctvTruckReadyEdge || loadRemovalSecondLoadingSawLoading);
-                if (strictContractStartUnpause || fallbackUnpauseOk)
+                // Obsolete initialization-based unpause retained for reference only.
+                // bool strictContractStartUnpause = inLevel && gameControllerStartEdge
+                //     && (truckLoadedStartEdge || cctvTruckReadyEdge);
+                string secondLoadingInputKind = null;
+                bool playerStartedContract =
+                    contractInputReady
+                    && TryGetContractInputEdge(out secondLoadingInputKind);
+                if (playerStartedContract)
                 {
                     loadRemovalState = LoadRemovalState.None;
                     loadRemovalSecondPauseStartUtc = DateTime.MinValue;
-                    loadRemovalSecondLoadingInLevelNotLoadingCount = 0;
-                    loadRemovalSecondLoadingSawLoading = false;
-                    logger?.Log("Load removal: contract started -> unpause");
+                    logger?.Log("Load removal: contract " + secondLoadingInputKind + " input -> unpause");
                 }
                 else if (loadRemovalSecondPauseStartUtc != DateTime.MinValue
                     && (DateTime.UtcNow - loadRemovalSecondPauseStartUtc) >= LoadRemovalSecondPauseTimeout)
                 {
                     loadRemovalState = LoadRemovalState.None;
                     loadRemovalSecondPauseStartUtc = DateTime.MinValue;
-                    loadRemovalSecondLoadingInLevelNotLoadingCount = 0;
-                    loadRemovalSecondLoadingSawLoading = false;
                     logger?.Log("Load removal: timeout -> unpause");
                 }
             }
@@ -853,6 +874,41 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             return !oldActive && newActive;
         }
 
+        private bool TryGetContractInputEdge(out string inputKind)
+        {
+            if (HasMovementEdge())
+            {
+                inputKind = "movement";
+                return true;
+            }
+            if (!interactInputOld && interactInputNew)
+            {
+                inputKind = "interaction";
+                return true;
+            }
+            if (!journalOpenOld && journalOpenNew)
+            {
+                inputKind = "journal";
+                return true;
+            }
+            if (!journalKeyOld && journalKeyNew)
+            {
+                inputKind = "journal";
+                return true;
+            }
+            for (int i = 0; i < journalControllerStateNew.Length; i++)
+            {
+                if (!journalControllerStateOld[i] && journalControllerStateNew[i])
+                {
+                    inputKind = "journal";
+                    return true;
+                }
+            }
+
+            inputKind = null;
+            return false;
+        }
+
         private void TryInitPointers(bool force = false)
         {
             if (game == null)
@@ -880,6 +936,7 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 IntPtr oldLoadingAddress = loadingControllerStaticAddress;
                 IntPtr oldMainManagerAddress = mainManagerStaticAddress;
                 IntPtr oldGameControllerAddress = gameControllerStaticAddress;
+                IntPtr oldConnectToServerAddress = connectToServerStaticAddress;
 
                 IntPtr gameAssemblyBase = GetGameAssemblyBaseAddress();
                 if (gameAssemblyBase == IntPtr.Zero)
@@ -898,6 +955,8 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                     mainManagerStaticAddress = ResolveSingletonPointerAddress(gameAssemblyBase, activeBuildProfile.MainManagerTypeInfoRva, "MainManager", logNulls: false);
                     // Optional pointer used for additional game-state debug probes.
                     gameControllerStaticAddress = ResolveSingletonPointerAddress(gameAssemblyBase, activeBuildProfile.GameControllerTypeInfoRva, "GameController", logNulls: false);
+                    // Optional pointer used to identify the top-level Singleplayer/Multiplayer board.
+                    connectToServerStaticAddress = ResolveSingletonPointerAddress(gameAssemblyBase, activeBuildProfile.ConnectToServerTypeInfoRva, "ConnectToServer", logNulls: false);
                 }
 
                 // Level and map pointers are required; others are optional.
@@ -910,7 +969,8 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                     || oldCctvAddress != cctvControllerStaticAddress
                     || oldLoadingAddress != loadingControllerStaticAddress
                     || oldMainManagerAddress != mainManagerStaticAddress
-                    || oldGameControllerAddress != gameControllerStaticAddress;
+                    || oldGameControllerAddress != gameControllerStaticAddress
+                    || oldConnectToServerAddress != connectToServerStaticAddress;
 
                 if (pointersInitialized && (!wasInitialized || pointerSetChanged))
                 {
@@ -921,6 +981,7 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                     LogDiagnostic("  LoadingController singleton ptr addr: 0x" + loadingControllerStaticAddress.ToString("X"));
                     LogDiagnostic("  MainManager singleton ptr addr: 0x" + mainManagerStaticAddress.ToString("X"));
                     LogDiagnostic("  GameController singleton ptr addr: 0x" + gameControllerStaticAddress.ToString("X"));
+                    LogDiagnostic("  ConnectToServer singleton ptr addr: 0x" + connectToServerStaticAddress.ToString("X"));
                 }
             }
             catch (Exception ex)
@@ -1335,6 +1396,9 @@ namespace LiveSplit.PhasmophobiaAutosplitter
 
         private IntPtr ResolveSingletonPointerAddress(IntPtr gameAssemblyBase, int typeInfoRva, string label, bool logNulls = true)
         {
+            if (typeInfoRva <= 0)
+                return IntPtr.Zero;
+
             IntPtr typeInfoAddress = gameAssemblyBase + typeInfoRva;
             IntPtr klass = game.Read<IntPtr>(typeInfoAddress);
             if (klass == IntPtr.Zero)
@@ -1407,6 +1471,25 @@ namespace LiveSplit.PhasmophobiaAutosplitter
 
             available = true;
             return game.Read<bool>(nativeObject + NativeGameObjectActiveSelfOffset);
+        }
+
+        private bool IsAnyGameObjectActiveInArray(IntPtr arrayPointer, int maximumLength)
+        {
+            if (arrayPointer == IntPtr.Zero || game == null)
+                return false;
+
+            int length = game.Read<int>(arrayPointer + ArrayLengthOffset);
+            if (length <= 0 || length > maximumLength)
+                return false;
+
+            IntPtr firstElement = arrayPointer + ArrayDataOffset;
+            for (int i = 0; i < length; i++)
+            {
+                IntPtr gameObject = game.Read<IntPtr>(firstElement + (i * game.PointerSize));
+                if (ReadGameObjectActiveSelf(gameObject, out bool available) && available)
+                    return true;
+            }
+            return false;
         }
 
         private IntPtr ReadLocalPlayerFromList(IntPtr listPointer)
@@ -1622,25 +1705,28 @@ namespace LiveSplit.PhasmophobiaAutosplitter
 
         public bool ShouldStartForRestartLoop()
         {
-            if (!pointersInitialized || !sawLoadingIntoMap || !startedTimerBefore)
+            if (!pointersInitialized || !sawLoadingIntoMap || !startedTimerBefore || !startArmedForMapLoad)
                 return false;
 
             if (IsLobbyUiActive())
                 return false;
 
-            if (!restartLoopStartSignal)
+            if (!contractInputReady || !TryGetContractInputEdge(out string inputKind))
                 return false;
 
-            restartLoopStartSignal = false;
+            // Obsolete initialization-based restart retained for reference only.
+            // if (!restartLoopStartSignal)
+            //     return false;
+            // restartLoopStartSignal = false;
 
-            // Consume once per detected contract-start signal so component-side reset/start
-            // orchestration cannot retrigger in a tight loop.
+            // Consume once per input edge so component-side reset/start orchestration
+            // cannot retrigger while the same input remains held.
             startArmedForMapLoad = false;
             truckLoadedStartEdge = false;
             sawTruckPresenceDropSinceStart = false;
             sawTruckPresenceReturnSinceStart = false;
 
-            logger?.Log("Start candidate: restart loop signal");
+            logger?.Log("Start candidate: first " + inputKind + " input after contract load");
             return true;
         }
 
@@ -1753,6 +1839,17 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 loadingFadeActiveNew = ReadGameObjectActiveSelf(loadingFade, out loadingFadeActiveAvailable);
             }
 
+            IntPtr firstPersonControllerForInput = localPlayer == IntPtr.Zero
+                ? IntPtr.Zero
+                : ReadFirstPersonController(localPlayer);
+            contractInputReady =
+                levelController != IntPtr.Zero
+                && localPlayer != IntPtr.Zero
+                && firstPersonControllerForInput != IntPtr.Zero
+                && playerSignalPrimed
+                && (!loadingSignalAvailable || !loadingFlagNew)
+                && (!loadingFadeActiveAvailable || !loadingFadeActiveNew);
+
             if (loadingCanvasActiveOld != loadingCanvasActiveNew)
                 LogDiagnostic("Loading canvas active edge (" + loadingCanvasActiveOld + " -> " + loadingCanvasActiveNew + ")");
             if (loadingFadeActiveOld != loadingFadeActiveNew)
@@ -1776,6 +1873,10 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             leaveLobbyButtonInteractableNew = false;
             contractBoardAvailableNew = false;
             debriefingViewVisibilityNew = -1;
+            debriefingViewRootActiveNew = false;
+            debriefingViewRootActiveAvailable = false;
+            debriefingButtonReadyNew = false;
+            mainMenuBoardActiveNew = false;
             gameControllerFlagF8New = false;
             gameControllerFlagF9New = false;
             IntPtr mainManager = ReadSingletonInstance(mainManagerStaticAddress);
@@ -1785,9 +1886,18 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 if (serverManager != IntPtr.Zero)
                 {
                     IntPtr debriefingView = game.Read<IntPtr>(serverManager + ServerManagerDebriefingViewOffset);
+                    IntPtr debriefingButton = game.Read<IntPtr>(serverManager + ServerManagerDebriefingButtonOffset);
                     IntPtr leaveButton = game.Read<IntPtr>(serverManager + ActiveMemoryLayout.ServerManagerLeaveButtonOffset);
                     IntPtr startButton = game.Read<IntPtr>(serverManager + ActiveMemoryLayout.ServerManagerStartGameButtonOffset);
                     debriefingViewVisibilityNew = ReadUiContainerVisibility(debriefingView);
+                    if (debriefingView != IntPtr.Zero)
+                    {
+                        IntPtr debriefRoot = game.Read<IntPtr>(debriefingView + UiContainerRootGameObjectOffset);
+                        debriefingViewRootActiveNew = ReadGameObjectActiveSelf(debriefRoot, out debriefingViewRootActiveAvailable);
+                    }
+                    debriefingButtonReadyNew =
+                        ReadSelectableEnableCalled(debriefingButton)
+                        && ReadSelectableInteractable(debriefingButton);
                     leaveLobbyButtonDownNew = ReadSelectablePointerDown(leaveButton);
                     startGameButtonDownNew = ReadSelectablePointerDown(startButton);
                     leaveLobbyButtonEnabledNew = ReadSelectableEnableCalled(leaveButton);
@@ -1797,6 +1907,15 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 }
                 IntPtr levelSelectionManager = game.Read<IntPtr>(mainManager + MainManagerLevelSelectionManagerOffset);
                 contractBoardAvailableNew = levelSelectionManager != IntPtr.Zero;
+            }
+            IntPtr connectToServer = ReadSingletonInstance(connectToServerStaticAddress);
+            if (connectToServer != IntPtr.Zero)
+            {
+                mainMenuBoardActiveNew =
+                    ReadGameObjectActiveSelf(game.Read<IntPtr>(connectToServer + ConnectToServerPrimaryMenuOffset), out _)
+                    || ReadGameObjectActiveSelf(game.Read<IntPtr>(connectToServer + ConnectToServerSecondaryMenuOffset), out _)
+                    || ReadGameObjectActiveSelf(game.Read<IntPtr>(connectToServer + ConnectToServerTertiaryMenuOffset), out _)
+                    || IsAnyGameObjectActiveInArray(game.Read<IntPtr>(connectToServer + ConnectToServerMenuObjectsOffset), MaxMainMenuObjects);
             }
             IntPtr gameController = ReadSingletonInstance(gameControllerStaticAddress);
             if (gameController != IntPtr.Zero)
@@ -1896,18 +2015,12 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 LogDiagnostic("Truck exit trigger local-player edge (" + exitTriggerContainsLocalPlayerOld + " -> " + exitTriggerContainsLocalPlayerNew + ")");
             }
 
-            bool truckLoadedStartEdgeBefore = truckLoadedStartEdge;
             if (startArmedForMapLoad
                 && !truckLoadedStartEdge
                 && localPlayer != IntPtr.Zero
                 && (!loadingSignalAvailable || !loadingFlagNew))
             {
                 truckLoadedStartEdge = true;
-            }
-            bool truckLoadedStartTransition = !truckLoadedStartEdgeBefore && truckLoadedStartEdge;
-            if (startedTimerBefore && truckLoadedStartTransition)
-            {
-                restartLoopStartSignal = true;
             }
 
             if (startedTimerBefore && keySpawnedNew)
@@ -1973,14 +2086,6 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             {
                 sawTruckPresenceReturnSinceStart = true;
             }
-            if (startedTimerBefore
-                && keySpawnedEdge
-                && levelController != IntPtr.Zero
-                && (!loadingSignalAvailable || !loadingFlagNew))
-            {
-                restartLoopStartSignal = true;
-            }
-
             bool pauseMenuLikelyOld = pcMenuBoolOld.Length >= 2 && pcMenuBoolOld[0] && pcMenuBoolOld[1];
             bool pauseMenuLikelyNew = pcMenuBoolNew.Length >= 2 && pcMenuBoolNew[0] && pcMenuBoolNew[1];
             if (pauseMenuLikelyNew)
@@ -2104,13 +2209,11 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                         loadRemovalFirstPauseStartUtc = DateTime.UtcNow;
                         loadRemovalLobbyReadyConsecutiveFrames = 0;
                         loadRemovalFirstLoadingSawDebriefHidden = false;
-                        loadRemovalFirstLoadingSawFadeActive = false;
                         loadRemovalFirstLoadingRenderReleaseArmed = false;
                         loadRemovalFirstLoadingRenderBaseline = 0;
                         loadRemovalSecondPauseStartUtc = DateTime.MinValue;
                         loadRemovalInLobbySinceUtc = DateTime.MinValue;
-                        loadRemovalSecondLoadingInLevelNotLoadingCount = 0;
-                        loadRemovalSecondLoadingSawLoading = false;
+                        loadRemovalExpectDebrief = false;
                         logger?.Log("Load removal: normal leave -> pausing for load");
                     }
                 }
@@ -2160,6 +2263,10 @@ namespace LiveSplit.PhasmophobiaAutosplitter
         {
             moveInputNew = default(Vector2f);
             menuOpenNew = false;
+            interactInputNew = IsGameForeground() && IsVirtualKeyDown(VirtualKeyLeftMouse);
+            journalKeyNew = IsGameForeground() && IsVirtualKeyDown(VirtualKeyJournal);
+            Array.Clear(journalControllerStateNew, 0, journalControllerStateNew.Length);
+            journalOpenNew = ReadJournalOpen(player);
             Array.Clear(pcMenuBoolNew, 0, pcMenuBoolNew.Length);
 
             IntPtr firstPersonController = ReadFirstPersonController(player);
@@ -2186,6 +2293,10 @@ namespace LiveSplit.PhasmophobiaAutosplitter
 
             moveInputOld = moveInputNew;
             menuOpenOld = menuOpenNew;
+            interactInputOld = interactInputNew;
+            journalOpenOld = journalOpenNew;
+            journalKeyOld = journalKeyNew;
+            Array.Copy(journalControllerStateNew, journalControllerStateOld, journalControllerStateNew.Length);
             Array.Copy(pcMenuBoolNew, pcMenuBoolOld, pcMenuBoolNew.Length);
             for (int i = 0; i < PlayerBoolOffsets.Length; i++)
                 playerBoolOld[i] = playerBoolNew[i];
@@ -2197,6 +2308,10 @@ namespace LiveSplit.PhasmophobiaAutosplitter
         {
             moveInputOld = moveInputNew;
             menuOpenOld = menuOpenNew;
+            interactInputOld = interactInputNew;
+            journalOpenOld = journalOpenNew;
+            journalKeyOld = journalKeyNew;
+            Array.Copy(journalControllerStateNew, journalControllerStateOld, journalControllerStateNew.Length);
             Array.Copy(pcMenuBoolNew, pcMenuBoolOld, pcMenuBoolNew.Length);
             for (int i = 0; i < PlayerBoolOffsets.Length; i++)
                 playerBoolOld[i] = playerBoolNew[i];
@@ -2218,6 +2333,10 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             }
 
             IntPtr pcMenu = ReadPcMenu(player);
+            interactInputNew = IsGameForeground() && IsVirtualKeyDown(VirtualKeyLeftMouse);
+            journalKeyNew = IsGameForeground() && IsVirtualKeyDown(VirtualKeyJournal);
+            Array.Clear(journalControllerStateNew, 0, journalControllerStateNew.Length);
+            journalOpenNew = ReadJournalOpen(player);
             menuOpenNew = false;
             Array.Clear(pcMenuBoolNew, 0, pcMenuBoolNew.Length);
             if (pcMenu != IntPtr.Zero)
@@ -2241,6 +2360,10 @@ namespace LiveSplit.PhasmophobiaAutosplitter
         {
             moveInputOld = moveInputNew;
             menuOpenOld = menuOpenNew;
+            interactInputOld = interactInputNew;
+            journalOpenOld = journalOpenNew;
+            journalKeyOld = journalKeyNew;
+            Array.Copy(journalControllerStateNew, journalControllerStateOld, journalControllerStateNew.Length);
             Array.Copy(pcMenuBoolNew, pcMenuBoolOld, pcMenuBoolNew.Length);
             for (int i = 0; i < PlayerBoolOffsets.Length; i++)
                 playerBoolOld[i] = playerBoolNew[i];
@@ -2263,6 +2386,60 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 ? IntPtr.Zero
                 : game.Read<IntPtr>(localPlayer + ActiveMemoryLayout.PcMenuOffset);
         }
+
+        private bool ReadJournalOpen(IntPtr networkPlayer)
+        {
+            // The current build exposes LocalPCPlayer -> LocalJournalController ->
+            // JournalController -> journalMenu. Older profiles still retain the
+            // foreground interaction path when this chain is unavailable.
+            if (ActiveMemoryLayout != PhasmophobiaBuildProfiles.V021Layout)
+                return false;
+
+            IntPtr localPlayer = ReadLocalPlayerObject(networkPlayer);
+            if (localPlayer == IntPtr.Zero)
+                return false;
+
+            IntPtr localJournal = game.Read<IntPtr>(localPlayer + LocalPcPlayerJournalControllerOffset);
+            if (localJournal == IntPtr.Zero)
+                return false;
+            journalControllerStateNew[0] = game.Read<bool>(localJournal + LocalJournalControllerStateOneOffset);
+            journalControllerStateNew[1] = game.Read<bool>(localJournal + LocalJournalControllerStateTwoOffset);
+            IntPtr journal = game.Read<IntPtr>(localJournal + LocalJournalControllerJournalOffset);
+            if (journal == IntPtr.Zero)
+                return false;
+            journalControllerStateNew[2] = game.Read<bool>(journal + JournalControllerOpenStateOffset);
+            IntPtr journalMenu = game.Read<IntPtr>(journal + JournalControllerJournalMenuOffset);
+            return ReadGameObjectActiveSelf(journalMenu, out bool available) && available;
+        }
+
+        private bool IsGameForeground()
+        {
+            try
+            {
+                IntPtr foregroundWindow = GetForegroundWindow();
+                if (foregroundWindow == IntPtr.Zero || game?.Process == null)
+                    return false;
+
+                GetWindowThreadProcessId(foregroundWindow, out uint foregroundProcessId);
+                return foregroundProcessId == (uint)game.Process.Id;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool IsVirtualKeyDown(int virtualKey) =>
+            (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
+
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int virtualKey);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
 
         private IntPtr ReadLocalPlayerObject(IntPtr networkPlayer)
         {
