@@ -17,14 +17,14 @@ Github for the Phasmophobia Autosplitter - https://github.com/ItsFrostyYo/Phasmo
 - Load Time Removal for Game Time between contract transitions.
 
 ## Supported game
-- Supported Phasmophobia versions: `0.16.1.2`, `0.19.0.0`, `0.19.0.1`, `0.19.1.0`, and `0.21.0.0`.
+- Supported Phasmophobia versions: `0.16.1.2`, `0.19.0.0`, `0.19.0.1`, `0.19.1.0`, `0.21.0.0`, and `0.21.0.1`.
 - The autosplitter verifies the exact `GameAssembly.dll` build before reading memory.
 - Unknown future builds show a warning and run one non-blocking compatibility lookup.
 - Dynamic results must match all required controllers and pass repeated memory-layout validation before automation is enabled.
 - Failed or incompatible lookups leave the autosplitter safely disabled without blocking LiveSplit or reading through unvalidated pointers.
 
-## Update `1.0.21.0`
-- Added direct support for Phasmophobia `0.21.0.0` while preserving existing supported build profiles.
+## Update `1.0.22.0`
+- Added direct support for Phasmophobia `0.21.0.1` while preserving existing supported build profiles.
 
 ## How to use
 1. Open LiveSplit.

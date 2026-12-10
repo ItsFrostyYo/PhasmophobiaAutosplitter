@@ -173,7 +173,7 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             gameControllerTypeInfoRva: 0x06473A98,
             memoryLayout: V019Layout);
 
-        public static readonly PhasmophobiaBuildProfile Current = new PhasmophobiaBuildProfile(
+        public static readonly PhasmophobiaBuildProfile V02100 = new PhasmophobiaBuildProfile(
             gameVersion: "0.21.0.0",
             gameAssemblySha256: "C87FB59B0107C0040C6BAFA3854E283EC850038019663496712BB44FAC508F5E",
             levelControllerTypeInfoRva: 0x06A25FE0,
@@ -184,6 +184,17 @@ namespace LiveSplit.PhasmophobiaAutosplitter
             gameControllerTypeInfoRva: 0x069DE300,
             memoryLayout: V021Layout);
 
+        public static readonly PhasmophobiaBuildProfile Current = new PhasmophobiaBuildProfile(
+            gameVersion: "0.21.0.1",
+            gameAssemblySha256: "47FFA8851033A8575CD4DEC5831C3F6007BD66ECDE111B6E7576D76E0F86A4FA",
+            levelControllerTypeInfoRva: 0x06A28108,
+            mapControllerTypeInfoRva: 0x06A32050,
+            cctvControllerTypeInfoRva: 0x06A36A08,
+            loadingControllerTypeInfoRva: 0x06A2CE08,
+            mainManagerTypeInfoRva: 0x06A31628,
+            gameControllerTypeInfoRva: 0x069E0428,
+            memoryLayout: V021Layout);
+
         private static readonly Dictionary<string, PhasmophobiaBuildProfile> ProfilesByGameAssemblySha256 =
             new Dictionary<string, PhasmophobiaBuildProfile>(StringComparer.OrdinalIgnoreCase)
             {
@@ -191,6 +202,7 @@ namespace LiveSplit.PhasmophobiaAutosplitter
                 [V01900.GameAssemblySha256] = V01900,
                 [V01901.GameAssemblySha256] = V01901,
                 [V01910.GameAssemblySha256] = V01910,
+                [V02100.GameAssemblySha256] = V02100,
                 [Current.GameAssemblySha256] = Current,
             };
 

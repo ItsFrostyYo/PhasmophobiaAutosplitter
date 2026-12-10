@@ -152,4 +152,12 @@
             <change>Added direct support for Phasmophobia 0.21.0.0 on the new unity update, while preserving previous versions.</change>
         </changelog>
     </update>
+    <update version="1.0.22.0">
+        <files>
+            <file path="Components/LiveSplit.PhasmophobiaAutosplitter.dll" status="changed"/>
+        </files>
+        <changelog>
+            <change>Added direct support for Phasmophobia 0.21.0.1 on the new unity update, while preserving previous versions.</change>
+        </changelog>
+    </update>
 </updates>
